@@ -15,6 +15,7 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -40,18 +41,19 @@ public class ValidationEngine {
     public void validate(Object target, ValidationContext context) {
         ValidationResult result = context.getResult();
 
-        for (ValidationRule rule : context.getRules()) {
+        for (ValidationRuleCache.CachedRule cachedRule : context.getCachedRules()) {
             if (result.shouldStop()) {
                 break;
             }
-            processRule(target, rule, context);
+            processRule(target, cachedRule, context);
         }
     }
 
     /**
      * 处理单个规则
      */
-    private void processRule(Object target, ValidationRule rule, ValidationContext context) {
+    private void processRule(Object target, ValidationRuleCache.CachedRule cachedRule, ValidationContext context) {
+        ValidationRule rule = cachedRule.getRule();
         ValidationResult result = context.getResult();
 
         // 处理自定义校验器
@@ -63,8 +65,8 @@ public class ValidationEngine {
         }
 
         // 处理字段校验器
-        if (rule.validators().length > 0) {
-            processFieldValidators(target, rule, context);
+        if (!cachedRule.getValidators().isEmpty()) {
+            processFieldValidators(target, cachedRule, context);
         }
     }
 
@@ -81,7 +83,8 @@ public class ValidationEngine {
     /**
      * 处理字段校验器
      */
-    private void processFieldValidators(Object target, ValidationRule rule, ValidationContext context) {
+    private void processFieldValidators(Object target, ValidationRuleCache.CachedRule cachedRule, ValidationContext context) {
+        ValidationRule rule = cachedRule.getRule();
         ValidationResult result = context.getResult();
         Class<?> targetType = rule.type();
         String path = rule.path();
@@ -102,7 +105,7 @@ public class ValidationEngine {
             Object instance = typedInstance.getInstance();
             String instancePath = typedInstance.getPath();
 
-            for (ValidateWith validateWith : rule.validators()) {
+            for (ValidationRuleCache.CachedValidateWith validateWith : cachedRule.getValidators()) {
                 if (result.shouldStop()) {
                     break;
                 }
@@ -115,27 +118,30 @@ public class ValidationEngine {
     /**
      * 处理单个ValidateWith配置
      */
-    private void processValidateWith(Object instance, String instancePath, ValidateWith validateWith, ValidationContext context) {
+    private void processValidateWith(Object instance, String instancePath,
+                                     ValidationRuleCache.CachedValidateWith cachedValidateWith,
+                                     ValidationContext context) {
         ValidationResult result = context.getResult();
+        ValidateWith validateWith = cachedValidateWith.getValidateWith();
         FieldValidator validator = validatorRegistry.getFieldValidator(validateWith.validator());
 
-        FieldConfig[] fieldConfigs = validateWith.fields();
         String defaultMessage = validateWith.message();
-        Map<String, Object> defaultParams = parseParams(validateWith.params());
+        Map<String, Object> defaultParams = cachedValidateWith.getDefaultParams();
+        List<ValidationRuleCache.CachedFieldConfig> fieldConfigs = cachedValidateWith.getFields();
 
-        if (fieldConfigs.length == 0) {
+        if (fieldConfigs.isEmpty()) {
             // 没有字段配置，校验整个对象
-            validateField(instancePath, "", instance, validator, defaultMessage, defaultParams, context);
+            validateField(instancePath, "", instance, validator, defaultMessage, copyParams(defaultParams), context);
         } else {
             // 按字段配置校验
-            for (FieldConfig fieldConfig : fieldConfigs) {
+            for (ValidationRuleCache.CachedFieldConfig cachedFieldConfig : fieldConfigs) {
                 if (result.shouldStop()) {
                     break;
                 }
 
+                FieldConfig fieldConfig = cachedFieldConfig.getFieldConfig();
                 String fieldMessage = fieldConfig.message();
                 String message = fieldMessage.isEmpty() ? defaultMessage : fieldMessage;
-                Map<String, Object> params = fieldConfig.params().length > 0 ? parseParams(fieldConfig.params()) : new HashMap<>(defaultParams);
 
                 for (String fieldName : fieldConfig.names()) {
                     if (result.shouldStop()) {
@@ -143,6 +149,9 @@ public class ValidationEngine {
                     }
 
                     Object fieldValue = FieldAccessor.getFieldValue(instance, fieldName);
+                    Map<String, Object> params = cachedFieldConfig.hasParams()
+                            ? copyParams(cachedFieldConfig.getParams())
+                            : copyParams(defaultParams);
                     validateField(instancePath, fieldName, fieldValue, validator, message, params, context);
                 }
             }
@@ -190,18 +199,8 @@ public class ValidationEngine {
         return instancePath + "." + fieldName;
     }
 
-    /**
-     * 解析参数
-     */
-    private Map<String, Object> parseParams(String[] params) {
-        Map<String, Object> result = new HashMap<>();
-        for (String param : params) {
-            int idx = param.indexOf('=');
-            if (idx > 0) {
-                result.put(param.substring(0, idx).trim(), param.substring(idx + 1).trim());
-            }
-        }
-        return result;
+    private Map<String, Object> copyParams(Map<String, Object> params) {
+        return params.isEmpty() ? new HashMap<>() : new HashMap<>(params);
     }
 
 

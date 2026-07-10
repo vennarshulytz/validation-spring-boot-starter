@@ -2,6 +2,8 @@ package io.github.vennarshulytz.validation.core;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import io.github.vennarshulytz.validation.annotation.FieldConfig;
+import io.github.vennarshulytz.validation.annotation.ValidateWith;
 import io.github.vennarshulytz.validation.annotation.ValidationRule;
 import io.github.vennarshulytz.validation.annotation.ValidationRules;
 import io.github.vennarshulytz.validation.utils.ValidationRulesUtils;
@@ -48,7 +50,7 @@ public class ValidationRuleCache {
         if (length == 0) {
             return CachedRuleInfo.EMPTY;
         }
-        List<ValidationRule> rules = new ArrayList<>(length);
+        List<CachedRule> rules = new ArrayList<>(length);
         Map<Class<?>, Set<String>> typeExplicitPaths = new HashMap<>();
         // 第一遍：收集每个类型的所有明确指定路径
         for (ValidationRule rule : value) {
@@ -59,9 +61,50 @@ public class ValidationRuleCache {
                 typeExplicitPaths.computeIfAbsent(type, k -> new HashSet<>()).add(path);
             }
 
-            rules.add(rule);
+            rules.add(new CachedRule(rule, parseValidators(rule.validators())));
         }
         return new CachedRuleInfo(rules, typeExplicitPaths);
+    }
+
+    private List<CachedValidateWith> parseValidators(ValidateWith[] validators) {
+        if (validators.length == 0) {
+            return Collections.emptyList();
+        }
+
+        List<CachedValidateWith> result = new ArrayList<>(validators.length);
+        for (ValidateWith validateWith : validators) {
+            result.add(new CachedValidateWith(validateWith, parseParams(validateWith.params()),
+                    parseFieldConfigs(validateWith.fields())));
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    private List<CachedFieldConfig> parseFieldConfigs(FieldConfig[] fieldConfigs) {
+        if (fieldConfigs.length == 0) {
+            return Collections.emptyList();
+        }
+
+        List<CachedFieldConfig> result = new ArrayList<>(fieldConfigs.length);
+        for (FieldConfig fieldConfig : fieldConfigs) {
+            String[] params = fieldConfig.params();
+            result.add(new CachedFieldConfig(fieldConfig, parseParams(params), params.length > 0));
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    static Map<String, Object> parseParams(String[] params) {
+        if (params.length == 0) {
+            return Collections.emptyMap();
+        }
+
+        Map<String, Object> result = new HashMap<>();
+        for (String param : params) {
+            int idx = param.indexOf('=');
+            if (idx > 0) {
+                result.put(param.substring(0, idx).trim(), param.substring(idx + 1).trim());
+            }
+        }
+        return result.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(result);
     }
 
     /**
@@ -90,6 +133,73 @@ public class ValidationRuleCache {
         }
     }
 
+    public static class CachedRule {
+        private final ValidationRule rule;
+        private final List<CachedValidateWith> validators;
+
+        public CachedRule(ValidationRule rule, List<CachedValidateWith> validators) {
+            this.rule = rule;
+            this.validators = validators;
+        }
+
+        public ValidationRule getRule() {
+            return rule;
+        }
+
+        public List<CachedValidateWith> getValidators() {
+            return validators;
+        }
+    }
+
+    public static class CachedValidateWith {
+        private final ValidateWith validateWith;
+        private final Map<String, Object> defaultParams;
+        private final List<CachedFieldConfig> fields;
+
+        public CachedValidateWith(ValidateWith validateWith, Map<String, Object> defaultParams,
+                                  List<CachedFieldConfig> fields) {
+            this.validateWith = validateWith;
+            this.defaultParams = defaultParams;
+            this.fields = fields;
+        }
+
+        public ValidateWith getValidateWith() {
+            return validateWith;
+        }
+
+        public Map<String, Object> getDefaultParams() {
+            return defaultParams;
+        }
+
+        public List<CachedFieldConfig> getFields() {
+            return fields;
+        }
+    }
+
+    public static class CachedFieldConfig {
+        private final FieldConfig fieldConfig;
+        private final Map<String, Object> params;
+        private final boolean hasParams;
+
+        public CachedFieldConfig(FieldConfig fieldConfig, Map<String, Object> params, boolean hasParams) {
+            this.fieldConfig = fieldConfig;
+            this.params = params;
+            this.hasParams = hasParams;
+        }
+
+        public FieldConfig getFieldConfig() {
+            return fieldConfig;
+        }
+
+        public Map<String, Object> getParams() {
+            return params;
+        }
+
+        public boolean hasParams() {
+            return hasParams;
+        }
+    }
+
     /**
      * 缓存的规则信息
      */
@@ -98,17 +208,27 @@ public class ValidationRuleCache {
         public static final CachedRuleInfo EMPTY = new CachedRuleInfo(Collections.emptyList(), Collections.emptyMap());
 
         private final List<ValidationRule> rules;
+        private final List<CachedRule> cachedRules;
 
         // 存储每个类型对应的明确指定路径集合（用于排除）
         private final Map<Class<?>, Set<String>> typeExplicitPaths;
 
-        public CachedRuleInfo(List<ValidationRule> rules, Map<Class<?>, Set<String>> typeExplicitPaths) {
+        public CachedRuleInfo(List<CachedRule> cachedRules, Map<Class<?>, Set<String>> typeExplicitPaths) {
+            List<ValidationRule> rules = new ArrayList<>(cachedRules.size());
+            for (CachedRule cachedRule : cachedRules) {
+                rules.add(cachedRule.getRule());
+            }
             this.rules = Collections.unmodifiableList(rules);
-            this.typeExplicitPaths = Collections.unmodifiableMap(typeExplicitPaths);
+            this.cachedRules = Collections.unmodifiableList(cachedRules);
+            this.typeExplicitPaths = toUnmodifiableSetMap(typeExplicitPaths);
         }
 
         public List<ValidationRule> getRules() {
             return rules;
+        }
+
+        List<CachedRule> getCachedRules() {
+            return cachedRules;
         }
 
         public Map<Class<?>, Set<String>> getTypeExplicitPaths() {
@@ -121,6 +241,18 @@ public class ValidationRuleCache {
 
         public boolean isEmpty() {
             return rules.isEmpty();
+        }
+
+        private static Map<Class<?>, Set<String>> toUnmodifiableSetMap(Map<Class<?>, Set<String>> source) {
+            if (source.isEmpty()) {
+                return Collections.emptyMap();
+            }
+
+            Map<Class<?>, Set<String>> result = new HashMap<>(source.size());
+            for (Map.Entry<Class<?>, Set<String>> entry : source.entrySet()) {
+                result.put(entry.getKey(), Collections.unmodifiableSet(entry.getValue()));
+            }
+            return Collections.unmodifiableMap(result);
         }
     }
 }

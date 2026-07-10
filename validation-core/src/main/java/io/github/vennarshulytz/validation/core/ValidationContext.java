@@ -3,9 +3,7 @@ package io.github.vennarshulytz.validation.core;
 import io.github.vennarshulytz.validation.annotation.ValidationRule;
 import io.github.vennarshulytz.validation.validator.ValidationResult;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -20,9 +18,6 @@ public class ValidationContext {
     private final boolean enableI18n;
     private final ValidationResult result;
     private ValidationRuleCache.CachedRuleInfo cachedRuleInfo;
-
-
-    private final Map<Class<?>, Set<String>> typeExplicitPaths = new HashMap<>();
 
     public ValidationContext(ValidationMode mode, boolean enableI18n) {
         this.mode = mode;
@@ -44,6 +39,10 @@ public class ValidationContext {
 
     public List<ValidationRule> getRules() {
         return cachedRuleInfo.getRules();
+    }
+
+    List<ValidationRuleCache.CachedRule> getCachedRules() {
+        return cachedRuleInfo.getCachedRules();
     }
 
     /**

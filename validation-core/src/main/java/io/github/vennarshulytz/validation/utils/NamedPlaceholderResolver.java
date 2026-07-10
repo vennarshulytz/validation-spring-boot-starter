@@ -111,13 +111,11 @@ public final class NamedPlaceholderResolver {
         }
 
         Object value = params.get(key);
-        boolean booleanValue;
-        if (value instanceof Boolean) {
-            booleanValue = ((Boolean) value);
-        } else {
-            booleanValue = Boolean.parseBoolean((String) value);
+        if (!(value instanceof Boolean)) {
+            return null;
         }
 
+        boolean booleanValue = (Boolean) value;
         boolean matched = booleanValue == expectTrue;
         String result = matched ? truePart : falsePart;
 

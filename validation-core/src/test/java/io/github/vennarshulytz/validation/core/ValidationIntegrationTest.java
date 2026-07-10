@@ -108,11 +108,6 @@ class ValidationIntegrationTest {
 
         ValidationResult result = context.getResult();
 
-        // 打印所有错误便于调试
-        for (ValidationResult.FieldError error : result.getErrors()) {
-            System.out.println("Error: " + error.getField() + " - " + error.getMessage());
-        }
-
         assertTrue(result.hasErrors());
 
         // 验证 manager1 的 id 被校验（因为path=""排除了managerList1）
