@@ -79,6 +79,23 @@ class ValidationContextTest {
             }
 
             @Override
+            @SuppressWarnings("unchecked")
+            public Class<? extends ValidationRuleTemplate>[] templates() {
+                return new Class[0];
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public Class<? extends ValidationRuleTemplate>[] excludeTemplates() {
+                return new Class[0];
+            }
+
+            @Override
+            public String[] excludeRuleIds() {
+                return new String[0];
+            }
+
+            @Override
             public ValidationRule[] value() {
                 return new ValidationRule[]{
                         createMockRule(MockEmployee.class, ""),
@@ -93,6 +110,11 @@ class ValidationContextTest {
             @Override
             public Class<? extends Annotation> annotationType() {
                 return ValidationRule.class;
+            }
+
+            @Override
+            public String id() {
+                return "";
             }
 
             @Override

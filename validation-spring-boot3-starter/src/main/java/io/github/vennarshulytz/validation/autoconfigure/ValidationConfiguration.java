@@ -2,12 +2,17 @@ package io.github.vennarshulytz.validation.autoconfigure;
 
 import io.github.vennarshulytz.validation.aop.ValidationPostProcessor;
 import io.github.vennarshulytz.validation.config.ValidationProperties;
+import io.github.vennarshulytz.validation.core.MethodValidationExecutor;
 import io.github.vennarshulytz.validation.core.ValidationEngine;
 import io.github.vennarshulytz.validation.core.ValidationRuleCache;
 import io.github.vennarshulytz.validation.core.ValidatorRegistry;
 import io.github.vennarshulytz.validation.i18n.MessageResolver;
 import io.github.vennarshulytz.validation.resolver.ValidationResultArgumentResolver;
+import io.github.vennarshulytz.validation.validator.BeanValidationAdapter;
+import io.github.vennarshulytz.validation.validator.NoOpBeanValidationAdapter;
+import io.github.vennarshulytz.validation.validator.ReflectionBeanValidationAdapter;
 import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -16,6 +21,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Role;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.lang.Nullable;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -46,7 +52,10 @@ public class ValidationConfiguration {
                 messageSource = new ResourceBundleMessageSource();
             }
 
-            messageSource.addBasenames("io/github/vennarshulytz/validation/ValidationMessages");
+            List<String> basenames = validationProperties != null
+                    ? validationProperties.getMessageBasenames()
+                    : java.util.Collections.singletonList(ValidationProperties.DEFAULT_MESSAGE_BASENAME);
+            messageSource.addBasenames(basenames.toArray(new String[0]));
             messageSource.setDefaultEncoding("UTF-8");
         }
 
@@ -63,8 +72,39 @@ public class ValidationConfiguration {
     @ConditionalOnMissingBean
     public ValidationRuleCache validationRuleCache(@Nullable ValidationProperties validationProperties) {
         // 默认缓存1024个方法参数的规则，可通过配置调整
-        long cacheMaximumSize = validationProperties != null ? validationProperties.getCacheMaximumSize() : 1024;
+        long cacheMaximumSize = validationProperties != null
+                ? validationProperties.getCacheMaximumSize()
+                : ValidationProperties.DEFAULT_CACHE_MAXIMUM_SIZE;
         return new ValidationRuleCache(cacheMaximumSize);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public BeanValidationAdapter beanValidationAdapter(BeanFactory beanFactory) {
+        Object validator = findBeanValidationProvider(beanFactory);
+        return validator != null ? new ReflectionBeanValidationAdapter(validator) : new NoOpBeanValidationAdapter();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MethodValidationExecutor methodValidationExecutor(ValidationEngine validationEngine,
+                                                             ValidationRuleCache validationRuleCache,
+                                                             BeanValidationAdapter beanValidationAdapter) {
+        return new MethodValidationExecutor(validationEngine, validationRuleCache, beanValidationAdapter);
+    }
+
+    private Object findBeanValidationProvider(BeanFactory beanFactory) {
+        Object validator = getBeanIfClassPresent(beanFactory, "jakarta.validation.Validator");
+        return validator != null ? validator : getBeanIfClassPresent(beanFactory, "javax.validation.Validator");
+    }
+
+    private Object getBeanIfClassPresent(BeanFactory beanFactory, String className) {
+        try {
+            Class<?> validatorType = ClassUtils.forName(className, getClass().getClassLoader());
+            return beanFactory.getBean(validatorType);
+        } catch (ClassNotFoundException | LinkageError | NoSuchBeanDefinitionException e) {
+            return null;
+        }
     }
 
     /**
@@ -76,12 +116,14 @@ public class ValidationConfiguration {
     public static ValidationPostProcessor validationPostProcessor(
             ObjectProvider<ValidationEngine> validationEngineProvider,
             ObjectProvider<ValidationProperties> validationPropertiesProvider,
-            ObjectProvider<ValidationRuleCache> validationRuleCacheProvider) {
+            ObjectProvider<ValidationRuleCache> validationRuleCacheProvider,
+            ObjectProvider<MethodValidationExecutor> methodValidationExecutorProvider) {
 
         ValidationPostProcessor processor = new ValidationPostProcessor();
         processor.setValidationEngineProvider(validationEngineProvider);
         processor.setValidationPropertiesProvider(validationPropertiesProvider);
         processor.setValidationRuleCacheProvider(validationRuleCacheProvider);
+        processor.setMethodValidationExecutorProvider(methodValidationExecutorProvider);
         return processor;
     }
 

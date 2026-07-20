@@ -6,6 +6,7 @@ import io.github.vennarshulytz.validation.annotation.FieldConfig;
 import io.github.vennarshulytz.validation.annotation.ValidateWith;
 import io.github.vennarshulytz.validation.annotation.ValidationRule;
 import io.github.vennarshulytz.validation.annotation.ValidationRules;
+import io.github.vennarshulytz.validation.utils.PathMatchUtil;
 import io.github.vennarshulytz.validation.utils.ValidationRulesUtils;
 
 import java.lang.reflect.Method;
@@ -136,10 +137,12 @@ public class ValidationRuleCache {
     public static class CachedRule {
         private final ValidationRule rule;
         private final List<CachedValidateWith> validators;
+        private final PathMatchUtil.CompiledPath compiledPath;
 
         public CachedRule(ValidationRule rule, List<CachedValidateWith> validators) {
             this.rule = rule;
             this.validators = validators;
+            this.compiledPath = PathMatchUtil.compile(rule.path());
         }
 
         public ValidationRule getRule() {
@@ -148,6 +151,10 @@ public class ValidationRuleCache {
 
         public List<CachedValidateWith> getValidators() {
             return validators;
+        }
+
+        public PathMatchUtil.CompiledPath getCompiledPath() {
+            return compiledPath;
         }
     }
 
@@ -212,6 +219,7 @@ public class ValidationRuleCache {
 
         // 存储每个类型对应的明确指定路径集合（用于排除）
         private final Map<Class<?>, Set<String>> typeExplicitPaths;
+        private final Map<Class<?>, List<PathMatchUtil.CompiledPath>> typeExplicitPathMatchers;
 
         public CachedRuleInfo(List<CachedRule> cachedRules, Map<Class<?>, Set<String>> typeExplicitPaths) {
             List<ValidationRule> rules = new ArrayList<>(cachedRules.size());
@@ -221,6 +229,7 @@ public class ValidationRuleCache {
             this.rules = Collections.unmodifiableList(rules);
             this.cachedRules = Collections.unmodifiableList(cachedRules);
             this.typeExplicitPaths = toUnmodifiableSetMap(typeExplicitPaths);
+            this.typeExplicitPathMatchers = toUnmodifiableMatcherMap(typeExplicitPaths);
         }
 
         public List<ValidationRule> getRules() {
@@ -239,6 +248,10 @@ public class ValidationRuleCache {
             return typeExplicitPaths.getOrDefault(type, Collections.emptySet());
         }
 
+        public List<PathMatchUtil.CompiledPath> getExcludedPathMatchers(Class<?> type) {
+            return typeExplicitPathMatchers.getOrDefault(type, Collections.emptyList());
+        }
+
         public boolean isEmpty() {
             return rules.isEmpty();
         }
@@ -251,6 +264,23 @@ public class ValidationRuleCache {
             Map<Class<?>, Set<String>> result = new HashMap<>(source.size());
             for (Map.Entry<Class<?>, Set<String>> entry : source.entrySet()) {
                 result.put(entry.getKey(), Collections.unmodifiableSet(entry.getValue()));
+            }
+            return Collections.unmodifiableMap(result);
+        }
+
+        private static Map<Class<?>, List<PathMatchUtil.CompiledPath>> toUnmodifiableMatcherMap(
+                Map<Class<?>, Set<String>> source) {
+            if (source.isEmpty()) {
+                return Collections.emptyMap();
+            }
+
+            Map<Class<?>, List<PathMatchUtil.CompiledPath>> result = new HashMap<>(source.size());
+            for (Map.Entry<Class<?>, Set<String>> entry : source.entrySet()) {
+                List<PathMatchUtil.CompiledPath> matchers = new ArrayList<>(entry.getValue().size());
+                for (String path : entry.getValue()) {
+                    matchers.add(PathMatchUtil.compile(path));
+                }
+                result.put(entry.getKey(), Collections.unmodifiableList(matchers));
             }
             return Collections.unmodifiableMap(result);
         }

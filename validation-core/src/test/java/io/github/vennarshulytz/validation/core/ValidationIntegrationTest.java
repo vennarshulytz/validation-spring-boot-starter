@@ -316,6 +316,23 @@ class ValidationIntegrationTest {
         }
 
         @Override
+        @SuppressWarnings("unchecked")
+        public Class<? extends ValidationRuleTemplate>[] templates() {
+            return new Class[0];
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public Class<? extends ValidationRuleTemplate>[] excludeTemplates() {
+            return new Class[0];
+        }
+
+        @Override
+        public String[] excludeRuleIds() {
+            return new String[0];
+        }
+
+        @Override
         public ValidationRule[] value() {
             return rules;
         }
@@ -336,6 +353,9 @@ class ValidationIntegrationTest {
         public Class<? extends java.lang.annotation.Annotation> annotationType() {
             return ValidationRule.class;
         }
+
+        @Override
+        public String id() { return ""; }
 
         @Override
         public Class<?> type() { return type; }
@@ -361,6 +381,9 @@ class ValidationIntegrationTest {
         public Class<? extends java.lang.annotation.Annotation> annotationType() {
             return ValidationRule.class;
         }
+
+        @Override
+        public String id() { return ""; }
 
         @Override
         public Class<?> type() { return Object.class; }

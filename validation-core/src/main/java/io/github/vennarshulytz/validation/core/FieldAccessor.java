@@ -83,6 +83,16 @@ public class FieldAccessor {
      */
     public static Iterable<TypedInstance> findInstancesByTypeLazy(Object root, Class<?> targetType,
                                                               String targetPath, Set<String> excludedPaths) {
+        PathMatchUtil.CompiledPath targetMatcher = targetPath == null || targetPath.isEmpty()
+                ? null
+                : PathMatchUtil.compile(targetPath);
+        List<PathMatchUtil.CompiledPath> excludedMatchers = compilePaths(excludedPaths);
+        return findInstancesByTypeLazy(root, targetType, targetMatcher, excludedMatchers);
+    }
+
+    public static Iterable<TypedInstance> findInstancesByTypeLazy(Object root, Class<?> targetType,
+                                                                  PathMatchUtil.CompiledPath targetPath,
+                                                                  List<PathMatchUtil.CompiledPath> excludedPaths) {
         return () -> new TypedInstanceIterator(root, targetType, targetPath, excludedPaths);
     }
 
@@ -142,13 +152,25 @@ public class FieldAccessor {
     /**
      * 判断实例是否应该被包含
      */
-    private static boolean shouldIncludeInstance(String currentPath, String targetPath, Set<String> excludedPaths) {
-        if (targetPath != null && !targetPath.isEmpty()) {
+    private static List<PathMatchUtil.CompiledPath> compilePaths(Set<String> paths) {
+        if (paths == null || paths.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<PathMatchUtil.CompiledPath> result = new ArrayList<>(paths.size());
+        for (String path : paths) {
+            result.add(PathMatchUtil.compile(path));
+        }
+        return result;
+    }
+
+    private static boolean shouldIncludeInstance(String currentPath, PathMatchUtil.CompiledPath targetPath,
+                                                 List<PathMatchUtil.CompiledPath> excludedPaths) {
+        if (targetPath != null) {
             return pathMatches(currentPath, targetPath);
         }
 
         if (excludedPaths != null && !excludedPaths.isEmpty()) {
-            for (String excludedPath : excludedPaths) {
+            for (PathMatchUtil.CompiledPath excludedPath : excludedPaths) {
                 if (pathMatches(currentPath, excludedPath)) {
                     return false;
                 }
@@ -158,14 +180,14 @@ public class FieldAccessor {
         return true;
     }
 
-    private static boolean pathMatches(String currentPath, String targetPath) {
-        if (targetPath == null || targetPath.isEmpty()) {
+    private static boolean pathMatches(String currentPath, PathMatchUtil.CompiledPath targetPath) {
+        if (targetPath == null || targetPath.getPattern() == null || targetPath.getPattern().isEmpty()) {
             return true;
         }
         if (currentPath == null || currentPath.isEmpty()) {
             return false;
         }
-        return PathMatchUtil.match(currentPath, targetPath);
+        return targetPath.matches(currentPath);
     }
 
     /**
@@ -233,8 +255,8 @@ public class FieldAccessor {
      */
     private static final class TypedInstanceIterator implements Iterator<TypedInstance> {
         private final Class<?> targetType;
-        private final String targetPath;
-        private final Set<String> excludedPaths;
+        private final PathMatchUtil.CompiledPath targetPath;
+        private final List<PathMatchUtil.CompiledPath> excludedPaths;
         private final IdentityHashMap<Object, Boolean> visited;
         private final Deque<TraversalFrame> stack;
 
@@ -244,7 +266,8 @@ public class FieldAccessor {
         private TypedInstance next;
 
         TypedInstanceIterator(Object root, Class<?> targetType,
-                              String targetPath, Set<String> excludedPaths) {
+                              PathMatchUtil.CompiledPath targetPath,
+                              List<PathMatchUtil.CompiledPath> excludedPaths) {
             this.targetType = targetType;
             this.targetPath = targetPath;
             this.excludedPaths = excludedPaths;

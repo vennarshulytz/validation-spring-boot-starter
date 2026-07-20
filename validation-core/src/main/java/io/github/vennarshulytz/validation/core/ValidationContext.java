@@ -1,8 +1,10 @@
 package io.github.vennarshulytz.validation.core;
 
 import io.github.vennarshulytz.validation.annotation.ValidationRule;
+import io.github.vennarshulytz.validation.utils.PathMatchUtil;
 import io.github.vennarshulytz.validation.validator.ValidationResult;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
@@ -38,18 +40,25 @@ public class ValidationContext {
     }
 
     public List<ValidationRule> getRules() {
-        return cachedRuleInfo.getRules();
+        return cachedRuleInfo == null ? Collections.emptyList() : cachedRuleInfo.getRules();
     }
 
     List<ValidationRuleCache.CachedRule> getCachedRules() {
-        return cachedRuleInfo.getCachedRules();
+        return cachedRuleInfo == null ? Collections.emptyList() : cachedRuleInfo.getCachedRules();
     }
 
     /**
      * 获取指定类型需要排除的路径集合
      */
     public Set<String> getExcludedPaths(Class<?> type) {
-        return cachedRuleInfo.getExcludedPaths(type);
+        return cachedRuleInfo == null ? Collections.emptySet() : cachedRuleInfo.getExcludedPaths(type);
+    }
+
+    public List<PathMatchUtil.CompiledPath> getExcludedPathMatchers(Class<?> type) {
+        if (cachedRuleInfo == null) {
+            return Collections.emptyList();
+        }
+        return cachedRuleInfo.getExcludedPathMatchers(type);
     }
 
     public void setCachedRuleInfo(ValidationRuleCache.CachedRuleInfo cachedRuleInfo) {

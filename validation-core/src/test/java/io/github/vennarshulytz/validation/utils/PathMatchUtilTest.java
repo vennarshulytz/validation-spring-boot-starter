@@ -93,4 +93,13 @@ class PathMatchUtilTest {
         assertFalse(PathMatchUtil.match("A.B", null));
         assertFalse(PathMatchUtil.match(null, null));
     }
+
+    @Test
+    @DisplayName("预编译路径应复用同一匹配语义")
+    void compiledPathShouldMatchSameAsStringPattern() {
+        PathMatchUtil.CompiledPath compiledPath = PathMatchUtil.compile("mangerMap.addressList");
+
+        assertTrue(compiledPath.matches("mangerMap[key1].addressList[0]"));
+        assertFalse(compiledPath.matches("mangerMap.addressList.detail"));
+    }
 }

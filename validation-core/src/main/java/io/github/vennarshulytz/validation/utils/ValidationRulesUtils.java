@@ -6,6 +6,8 @@ import io.github.vennarshulytz.validation.core.ValidationEngine;
 import io.github.vennarshulytz.validation.template.ValidationRuleTemplate;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -33,7 +35,7 @@ public class ValidationRulesUtils {
         // 用于检测死循环：记录已处理过的 template Class（排除默认值）
         Set<Class<? extends ValidationRuleTemplate>> visitedTemplates = new LinkedHashSet<>();
 
-        doResolve(validationRules, collectedRules, visitedTemplates);
+        doResolve(validationRules, collectedRules, visitedTemplates, Collections.emptySet(), Collections.emptySet());
 
         // 按顺序合并所有 ValidationRule 数组（顶级在前）
         return mergeRules(collectedRules);
@@ -49,16 +51,41 @@ public class ValidationRulesUtils {
     private static void doResolve(
             ValidationRules validationRules,
             List<ValidationRule[]> collectedRules,
-            Set<Class<? extends ValidationRuleTemplate>> visitedTemplates) {
+            Set<Class<? extends ValidationRuleTemplate>> visitedTemplates,
+            Set<Class<? extends ValidationRuleTemplate>> excludedTemplates,
+            Set<String> excludedRuleIds) {
+
+        Set<Class<? extends ValidationRuleTemplate>> effectiveExcludedTemplates =
+                merge(excludedTemplates, collectExcludedTemplates(validationRules));
+        Set<String> effectiveExcludedRuleIds = merge(excludedRuleIds, collectExcludedRuleIds(validationRules));
 
         // 先收集当前 ValidationRules 的 value（保证顶级在前）
-        ValidationRule[] currentValue = validationRules.value();
+        ValidationRule[] currentValue = filterExcludedRules(validationRules.value(), effectiveExcludedRuleIds);
         collectedRules.add(currentValue);
 
+        List<Class<? extends ValidationRuleTemplate>> templateClasses = new ArrayList<>();
         Class<? extends ValidationRuleTemplate> templateClass = validationRules.template();
+        if (!ValidationRuleTemplate.class.equals(templateClass)) {
+            templateClasses.add(templateClass);
+        }
+        Collections.addAll(templateClasses, validationRules.templates());
 
-        // 步骤1：template 是默认值，直接终止递归
-        if (ValidationRuleTemplate.class.equals(templateClass)) {
+        for (Class<? extends ValidationRuleTemplate> currentTemplate : templateClasses) {
+            resolveTemplate(currentTemplate, collectedRules, visitedTemplates,
+                    effectiveExcludedTemplates, effectiveExcludedRuleIds);
+        }
+    }
+
+    private static void resolveTemplate(
+            Class<? extends ValidationRuleTemplate> templateClass,
+            List<ValidationRule[]> collectedRules,
+            Set<Class<? extends ValidationRuleTemplate>> visitedTemplates,
+            Set<Class<? extends ValidationRuleTemplate>> excludedTemplates,
+            Set<String> excludedRuleIds) {
+
+        if (templateClass == null
+                || ValidationRuleTemplate.class.equals(templateClass)
+                || excludedTemplates.contains(templateClass)) {
             return;
         }
 
@@ -74,19 +101,79 @@ public class ValidationRulesUtils {
             );
         }
 
-        // 记录当前 template Class
         visitedTemplates.add(templateClass);
+        try {
+            // 检索 template Class 上是否标记了 ValidationRules 注解
+            ValidationRules templateAnnotation = ValidationEngine.findValidationRulesAnnotation(templateClass);
 
-        // 检索 template Class 上是否标记了 ValidationRules 注解
-        ValidationRules templateAnnotation = ValidationEngine.findValidationRulesAnnotation(templateClass);
+            // template Class 上没有标记 ValidationRules，终止递归
+            if (templateAnnotation == null) {
+                return;
+            }
 
-        // template Class 上没有标记 ValidationRules，终止递归
-        if (templateAnnotation == null) {
-            return;
+            // 递归处理 template Class 上的 ValidationRules
+            doResolve(templateAnnotation, collectedRules, visitedTemplates, excludedTemplates, excludedRuleIds);
+        } finally {
+            visitedTemplates.remove(templateClass);
+        }
+    }
+
+    private static Set<Class<? extends ValidationRuleTemplate>> collectExcludedTemplates(ValidationRules validationRules) {
+        Class<? extends ValidationRuleTemplate>[] excluded = validationRules.excludeTemplates();
+        if (excluded.length == 0) {
+            return Collections.emptySet();
         }
 
-        // 递归处理 template Class 上的 ValidationRules
-        doResolve(templateAnnotation, collectedRules, visitedTemplates);
+        Set<Class<? extends ValidationRuleTemplate>> result = new HashSet<>();
+        for (Class<? extends ValidationRuleTemplate> excludedTemplate : excluded) {
+            if (excludedTemplate != null && !ValidationRuleTemplate.class.equals(excludedTemplate)) {
+                result.add(excludedTemplate);
+            }
+        }
+        return result;
+    }
+
+    private static Set<String> collectExcludedRuleIds(ValidationRules validationRules) {
+        String[] excluded = validationRules.excludeRuleIds();
+        if (excluded.length == 0) {
+            return Collections.emptySet();
+        }
+
+        Set<String> result = new HashSet<>();
+        for (String ruleId : excluded) {
+            if (ruleId != null && !ruleId.trim().isEmpty()) {
+                result.add(ruleId.trim());
+            }
+        }
+        return result;
+    }
+
+    private static ValidationRule[] filterExcludedRules(ValidationRule[] rules, Set<String> excludedRuleIds) {
+        if (excludedRuleIds.isEmpty() || rules.length == 0) {
+            return rules;
+        }
+
+        List<ValidationRule> result = new ArrayList<>(rules.length);
+        for (ValidationRule rule : rules) {
+            String id = rule.id();
+            if (id == null || id.isEmpty() || !excludedRuleIds.contains(id)) {
+                result.add(rule);
+            }
+        }
+        return result.toArray(new ValidationRule[0]);
+    }
+
+    private static <T> Set<T> merge(Set<T> parent, Set<T> current) {
+        if (parent.isEmpty()) {
+            return current;
+        }
+        if (current.isEmpty()) {
+            return parent;
+        }
+
+        Set<T> result = new HashSet<>(parent);
+        result.addAll(current);
+        return result;
     }
 
     /**

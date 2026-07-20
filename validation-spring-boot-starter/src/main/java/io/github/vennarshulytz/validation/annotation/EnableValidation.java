@@ -31,4 +31,14 @@ public @interface EnableValidation {
      * 规则缓存最大容量
      */
     long cacheMaximumSize() default 1024;
+
+    /**
+     * 国际化消息资源 basename。
+     */
+    String[] messageBasenames() default {"io/github/vennarshulytz/validation/ValidationMessages"};
+
+    /**
+     * 是否记录方法校验日志。
+     */
+    boolean logEnabled() default false;
 }

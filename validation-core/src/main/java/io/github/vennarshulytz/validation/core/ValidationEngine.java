@@ -6,6 +6,7 @@ import io.github.vennarshulytz.validation.annotation.ValidationRule;
 import io.github.vennarshulytz.validation.annotation.ValidationRules;
 import io.github.vennarshulytz.validation.i18n.MessageResolver;
 import io.github.vennarshulytz.validation.template.ValidationRuleTemplate;
+import io.github.vennarshulytz.validation.utils.PathMatchUtil;
 import io.github.vennarshulytz.validation.validator.CustomValidator;
 import io.github.vennarshulytz.validation.validator.FieldValidator;
 import io.github.vennarshulytz.validation.validator.ValidationResult;
@@ -90,14 +91,17 @@ public class ValidationEngine {
         String path = rule.path();
 
         // 获取需要排除的路径（仅当path为空时使用）
-        Set<String> excludedPaths = (path == null || path.isEmpty())
-                ? context.getExcludedPaths(targetType)
-                : Collections.emptySet();
+        List<PathMatchUtil.CompiledPath> excludedPaths =
+                (path == null || path.isEmpty())
+                        ? context.getExcludedPathMatchers(targetType)
+                        : Collections.emptyList();
+        PathMatchUtil.CompiledPath targetPath =
+                (path == null || path.isEmpty()) ? null : cachedRule.getCompiledPath();
 
         // 查找匹配的实例
 
         for (FieldAccessor.TypedInstance typedInstance : FieldAccessor.findInstancesByTypeLazy(
-                target, targetType, path, excludedPaths)) {
+                target, targetType, targetPath, excludedPaths)) {
             if (result.shouldStop()) {
                 break;
             }
@@ -182,7 +186,7 @@ public class ValidationEngine {
             errorMessage = messageResolver.resolve(errorMessage, mergedParams);
 
             String fullPath = buildFullPath(instancePath, fieldName);
-            result.addError(fullPath, errorMessage, fieldValue);
+            result.addError(fullPath, errorMessage, fieldValue, validator.getClass().getSimpleName());
         }
     }
 
@@ -220,7 +224,7 @@ public class ValidationEngine {
         String errorMessage = validator.validate(paramName, value, params, enableI18n);
         if (errorMessage != null) {
             errorMessage = messageResolver.resolve(errorMessage, params);
-            context.getResult().addError(paramName, errorMessage, value);
+            context.getResult().addError(paramName, errorMessage, value, validator.getClass().getSimpleName());
         }
     }
 
@@ -264,6 +268,23 @@ public class ValidationEngine {
             @Override
             public Class<? extends ValidationRuleTemplate> template() {
                 return ValidationRuleTemplate.class;
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public Class<? extends ValidationRuleTemplate>[] templates() {
+                return new Class[0];
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public Class<? extends ValidationRuleTemplate>[] excludeTemplates() {
+                return new Class[0];
+            }
+
+            @Override
+            public String[] excludeRuleIds() {
+                return new String[0];
             }
 
             @Override

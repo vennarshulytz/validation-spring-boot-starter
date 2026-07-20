@@ -2,6 +2,7 @@ package io.github.vennarshulytz.validation.aop;
 
 import io.github.vennarshulytz.validation.annotation.ValidatedExt;
 import io.github.vennarshulytz.validation.config.ValidationProperties;
+import io.github.vennarshulytz.validation.core.MethodValidationExecutor;
 import io.github.vennarshulytz.validation.core.ValidationEngine;
 import io.github.vennarshulytz.validation.core.ValidationRuleCache;
 import org.aopalliance.aop.Advice;
@@ -32,6 +33,7 @@ public class ValidationPostProcessor extends AbstractBeanFactoryAwareAdvisingPos
     private ObjectProvider<ValidationEngine> validationEngineProvider;
     private ObjectProvider<ValidationProperties> validationPropertiesProvider;
     private ObjectProvider<ValidationRuleCache> validationRuleCacheProvider;
+    private ObjectProvider<MethodValidationExecutor> methodValidationExecutorProvider;
 
     @Override
     public void afterPropertiesSet() {
@@ -48,7 +50,8 @@ public class ValidationPostProcessor extends AbstractBeanFactoryAwareAdvisingPos
      * 创建校验 Advice
      */
     protected Advice createValidationAdvice() {
-        return new ValidationMethodInterceptor(validationEngineProvider, validationPropertiesProvider, validationRuleCacheProvider);
+        return new ValidationMethodInterceptor(validationEngineProvider, validationPropertiesProvider,
+                validationRuleCacheProvider, methodValidationExecutorProvider);
     }
 
     // ========== Setter 方法，支持灵活配置 ==========
@@ -70,5 +73,9 @@ public class ValidationPostProcessor extends AbstractBeanFactoryAwareAdvisingPos
 
     public void setValidationRuleCacheProvider(ObjectProvider<ValidationRuleCache> validationRuleCacheProvider) {
         this.validationRuleCacheProvider = validationRuleCacheProvider;
+    }
+
+    public void setMethodValidationExecutorProvider(ObjectProvider<MethodValidationExecutor> methodValidationExecutorProvider) {
+        this.methodValidationExecutorProvider = methodValidationExecutorProvider;
     }
 }

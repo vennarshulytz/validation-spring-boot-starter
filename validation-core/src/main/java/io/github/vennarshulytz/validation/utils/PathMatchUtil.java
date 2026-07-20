@@ -1,5 +1,9 @@
 package io.github.vennarshulytz.validation.utils;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * 路径匹配工具类
  *
@@ -12,22 +16,69 @@ public final class PathMatchUtil {
     }
 
     public static boolean match(String candidate, String pattern) {
-        if (candidate == null || pattern == null) {
-            return false;
+        return compile(pattern).matches(candidate);
+    }
+
+    public static CompiledPath compile(String pattern) {
+        return new CompiledPath(pattern);
+    }
+
+    public static final class CompiledPath {
+        private final String pattern;
+        private final List<Segment> segments;
+
+        private CompiledPath(String pattern) {
+            this.pattern = pattern;
+            this.segments = parsePattern(pattern);
         }
 
-        int ci = 0, pi = 0;
-        int clen = candidate.length();
+        public boolean matches(String candidate) {
+            if (candidate == null || pattern == null) {
+                return false;
+            }
+            return matchSegments(candidate, segments);
+        }
+
+        public String getPattern() {
+            return pattern;
+        }
+    }
+
+    private static List<Segment> parsePattern(String pattern) {
+        if (pattern == null) {
+            return Collections.emptyList();
+        }
+        int pi = 0;
         int plen = pattern.length();
+        List<Segment> segments = new ArrayList<>();
 
         while (pi < plen) {
-            // 1. 解析段名
-            int pNameStart = pi;
+            int nameStart = pi;
             while (pi < plen && pattern.charAt(pi) != '.' && pattern.charAt(pi) != '[') {
                 pi++;
             }
-            int pNameEnd = pi;
+            String name = pattern.substring(nameStart, pi);
 
+            List<String> indexes = new ArrayList<>();
+            while (pi < plen && pattern.charAt(pi) == '[') {
+                int close = findCloseBracket(pattern, pi);
+                indexes.add(pattern.substring(pi + 1, close));
+                pi = close + 1;
+            }
+
+            segments.add(new Segment(name, indexes));
+            if (pi < plen && pattern.charAt(pi) == '.') {
+                pi++;
+            }
+        }
+        return Collections.unmodifiableList(segments);
+    }
+
+    private static boolean matchSegments(String candidate, List<Segment> patternSegments) {
+        int ci = 0;
+        int clen = candidate.length();
+
+        for (Segment segment : patternSegments) {
             if (ci >= clen) {
                 return false;
             }
@@ -39,25 +90,23 @@ public final class PathMatchUtil {
             int cNameEnd = ci;
 
             if (!regionEquals(candidate, cNameStart, cNameEnd,
-                    pattern, pNameStart, pNameEnd)) {
+                    segment.name, 0, segment.name.length())) {
                 return false;
             }
 
             // 2. pattern 中的 [] 必须被满足
-            while (pi < plen && pattern.charAt(pi) == '[') {
+            for (String index : segment.indexes) {
                 if (ci >= clen || candidate.charAt(ci) != '[') {
                     return false;
                 }
 
-                int pClose = findCloseBracket(pattern, pi);
                 int cClose = findCloseBracket(candidate, ci);
 
                 if (!regionEquals(candidate, ci + 1, cClose,
-                        pattern, pi + 1, pClose)) {
+                        index, 0, index.length())) {
                     return false;
                 }
 
-                pi = pClose + 1;
                 ci = cClose + 1;
             }
 
@@ -67,8 +116,7 @@ public final class PathMatchUtil {
             }
 
             // 4. 段结束处理
-            if (pi < plen && pattern.charAt(pi) == '.') {
-                pi++;
+            if (ci < clen) {
                 if (ci < clen && candidate.charAt(ci) == '.') {
                     ci++;
                 } else {
@@ -83,6 +131,16 @@ public final class PathMatchUtil {
         }
 
         return ci == clen;
+    }
+
+    private static final class Segment {
+        private final String name;
+        private final List<String> indexes;
+
+        private Segment(String name, List<String> indexes) {
+            this.name = name;
+            this.indexes = Collections.unmodifiableList(indexes);
+        }
     }
 
     private static int findCloseBracket(String s, int openIndex) {

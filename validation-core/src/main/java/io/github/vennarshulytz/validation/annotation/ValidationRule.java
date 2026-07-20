@@ -15,6 +15,12 @@ import java.lang.annotation.*;
 @Repeatable(ValidationRules.class)
 @Documented
 public @interface ValidationRule {
+
+    /**
+     * 规则标识，可用于模板组合后按 id 排除规则。
+     */
+    String id() default "";
+
     /**
      * 目标类型
      */
